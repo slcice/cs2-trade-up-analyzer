@@ -138,15 +138,38 @@ def debug():
             })
 
     # --- Pricing diagnostics: confirm both providers work from this env ---
-    csfloat_key_present = bool(os.getenv("CSFLOAT_API_KEY"))
+    import requests as _rq
+    csfloat_key = os.getenv("CSFLOAT_API_KEY") or ""
     test_name = "AK-47 | Redline (Field-Tested)"
-    pricing_probe: dict = {"test_item": test_name,
-                           "csfloat_key_present": csfloat_key_present}
-    # CSFloat probe (only if key is set, to avoid burning unauthenticated quota)
-    if csfloat_key_present:
+    pricing_probe: dict = {
+        "test_item": test_name,
+        "csfloat_key_present": bool(csfloat_key),
+        "csfloat_key_length": len(csfloat_key),
+    }
+    # Raw CSFloat probe — capture status + body so we can see 401/403/429 etc.
+    if csfloat_key:
         try:
-            csf_price = get_csfloat().get_price_usd(test_name)
-            pricing_probe["csfloat_price_usd"] = csf_price
+            resp = _rq.get(
+                "https://csfloat.com/api/v1/listings",
+                params={"market_hash_name": test_name,
+                        "sort_by": "lowest_price", "limit": 1, "type": "buy_now"},
+                headers={"Authorization": csfloat_key,
+                         "User-Agent": "cs2-trade-up-analyzer/0.1"},
+                timeout=15,
+            )
+            pricing_probe["csfloat_status"] = resp.status_code
+            pricing_probe["csfloat_body_preview"] = resp.text[:300]
+            try:
+                data = resp.json()
+                listings = data.get("data") if isinstance(data, dict) else data
+                pricing_probe["csfloat_listing_count"] = (
+                    len(listings) if isinstance(listings, list) else None
+                )
+                if isinstance(listings, list) and listings:
+                    cents = listings[0].get("price")
+                    pricing_probe["csfloat_price_usd"] = None if cents is None else cents / 100.0
+            except Exception as je:  # noqa: BLE001
+                pricing_probe["csfloat_json_error"] = str(je)
         except Exception as e:  # noqa: BLE001
             pricing_probe["csfloat_error"] = str(e)
     # Steam Market probe
