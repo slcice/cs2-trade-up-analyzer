@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: cs2-trade-up-analyzer
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: CSFLOAT_API_KEY
+        sync: false          # Set this manually in the Render dashboard
+      - key: FLASK_ENV
+        value: production
+    healthCheckPath: /healthz

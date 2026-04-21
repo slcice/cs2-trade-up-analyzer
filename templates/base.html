@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CS2 Trade-Up Analyzer{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>CS2 Trade-Up Analyzer</h1>
+    <nav>
+      {% if steamid %}
+        <span class="muted">SteamID: {{ steamid }}</span>
+        <a href="{{ url_for('logout') }}">Sign out</a>
+      {% else %}
+        <a class="btn-steam" href="{{ login_url }}">Sign in through Steam</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>
+    <p class="muted">
+      Float &amp; price data via CSFloat. Collection data via
+      <a href="https://github.com/ByMykel/CSGO-API">byMykel/CSGO-API</a>.
+      Not affiliated with Valve or CSFloat.
+    </p>
+  </footer>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

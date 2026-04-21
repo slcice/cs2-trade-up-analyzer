@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if not steamid %}
+    <section class="intro">
+      <h2>Find the best trade-ups hiding in your CS2 inventory</h2>
+      <p>Sign in with Steam and this tool will:</p>
+      <ol>
+        <li>Pull your public CS2 inventory</li>
+        <li>Look up the exact float and live market price of every skin</li>
+        <li>Rank the best 10-item trade-up contracts you can build — by expected value, probability of profit, and trade-ups you can complete without buying anything</li>
+      </ol>
+      <div class="cta-row">
+        <a class="btn-steam" href="{{ login_url }}">Sign in through Steam</a>
+      </div>
+      <p class="muted" style="margin-top:1.25rem;">
+        Your Steam inventory must be public. This app never asks for your password —
+        it uses Steam's OpenID flow.
+      </p>
+    </section>
+  {% else %}
+    <section class="controls">
+      <button id="analyze-btn" class="btn-primary">Analyze my inventory</button>
+      <label class="inline">
+        <input type="checkbox" id="use-csfloat-prices" checked>
+        Use CSFloat prices (fallback to Steam Market)
+      </label>
+      <p id="status" class="muted"></p>
+    </section>
+
+    <section id="summary" class="summary hidden">
+      <div class="stat"><span class="label">Inventory</span><span class="value" id="inv-count">0</span></div>
+      <div class="stat"><span class="label">Eligible Weapons</span><span class="value" id="elig-count">0</span></div>
+      <div class="stat"><span class="label">Priced</span><span class="value" id="priced-count">0</span></div>
+      <div class="stat"><span class="label">Candidates</span><span class="value" id="cand-count">0</span></div>
+    </section>
+
+    <section id="results" class="hidden">
+      <nav class="tabs">
+        <button class="tab active" data-tab="by_ev">Highest EV</button>
+        <button class="tab" data-tab="by_win_rate">Highest Win Rate</button>
+        <button class="tab" data-tab="already_owned">Already-Owned Only</button>
+      </nav>
+      <div id="tab-by_ev" class="tab-panel"></div>
+      <div id="tab-by_win_rate" class="tab-panel hidden"></div>
+      <div id="tab-already_owned" class="tab-panel hidden"></div>
+    </section>
+  {% endif %}
+{% endblock %}
