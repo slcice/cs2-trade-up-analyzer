@@ -307,7 +307,9 @@ def analyze():
                 return name, p
         return name, steam_market_price_usd(name)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    # Low concurrency: Steam Market 429s on bursts, and CSFloat is behind
+    # Cloudflare challenge on datacenter IPs — no point hammering it.
+    with ThreadPoolExecutor(max_workers=2) as pool:
         for fut in as_completed([pool.submit(fetch_price, n) for n in name_set]):
             name, price = fut.result()
             if price is not None:

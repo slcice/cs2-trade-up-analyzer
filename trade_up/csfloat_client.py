@@ -52,6 +52,11 @@ class CSFloatClient:
         self.price_ttl = price_ttl
         self._min_interval = min_interval_s
         self._last_call = 0.0
+        # If CSFloat is blocked by Cloudflare from our egress IP (common on
+        # cloud hosts), every request is a wasted ~1s round-trip before
+        # falling back to Steam. After the first 403/503 we stop trying for
+        # the lifetime of this process.
+        self._blocked = False
 
     def _headers(self) -> dict[str, str]:
         h = {"User-Agent": "cs2-trade-up-analyzer/0.1"}
@@ -109,6 +114,8 @@ class CSFloatClient:
         cached = self.price_cache.get(market_hash_name, self.price_ttl)
         if cached is not None:
             return cached.get("price_usd")
+        if self._blocked:
+            return None
         self._throttle()
         try:
             r = requests.get(
@@ -124,6 +131,15 @@ class CSFloatClient:
             )
         except requests.RequestException as e:
             log.warning("CSFloat price lookup failed: %s", e)
+            return None
+        if r.status_code in (401, 403, 503):
+            # Cloudflare challenge / auth rejection — give up for this process.
+            log.warning(
+                "CSFloat appears blocked from this host (status %s). "
+                "Falling back to Steam Market for all subsequent lookups.",
+                r.status_code,
+            )
+            self._blocked = True
             return None
         if r.status_code != 200:
             log.warning("CSFloat price %s: %s", r.status_code, r.text[:200])
@@ -142,32 +158,73 @@ class CSFloatClient:
 
 # ---- Steam Market fallback ------------------------------------------------
 
-def steam_market_price_usd(market_hash_name: str, timeout: int = 10) -> float | None:
-    """Fetch the lowest Steam Market price in USD as a fallback/second opinion."""
+# Steam Market aggressively rate-limits. On a cloud-hosted deployment (where
+# many users may share an egress IP) bursts of requests get 429'd. We retry
+# with exponential backoff and set browser-like headers.
+_STEAM_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/javascript, */*; q=0.01",
+    "Accept-Language": "en-US,en;q=0.9",
+    "X-Requested-With": "XMLHttpRequest",
+    "Referer": "https://steamcommunity.com/market/",
+}
+
+
+def steam_market_price_usd(
+    market_hash_name: str,
+    timeout: int = 10,
+    max_retries: int = 3,
+) -> float | None:
+    """Fetch the lowest Steam Market price in USD as a fallback/second opinion.
+
+    Handles Steam's rate-limiting: on 429 we sleep and retry with exponential
+    backoff (up to max_retries). Browser-like headers reduce the odds of
+    being flagged as a bot.
+    """
     url = "https://steamcommunity.com/market/priceoverview/"
-    try:
-        r = requests.get(
-            url,
-            params={
-                "appid": 730,
-                "currency": 1,  # USD
-                "market_hash_name": market_hash_name,
-            },
-            timeout=timeout,
-        )
-    except requests.RequestException:
-        return None
-    if r.status_code != 200:
-        return None
-    data = r.json()
-    if not data.get("success"):
-        return None
-    # e.g. "$1.23"
-    for key in ("lowest_price", "median_price"):
-        raw = data.get(key) or ""
-        if raw.startswith("$"):
+    backoff = 1.5
+    for attempt in range(max_retries + 1):
+        try:
+            r = requests.get(
+                url,
+                params={
+                    "appid": 730,
+                    "currency": 1,  # USD
+                    "market_hash_name": market_hash_name,
+                },
+                headers=_STEAM_BROWSER_HEADERS,
+                timeout=timeout,
+            )
+        except requests.RequestException:
+            return None
+        if r.status_code == 429 and attempt < max_retries:
+            # Respect Steam's Retry-After header if present, else backoff.
+            ra = r.headers.get("Retry-After")
             try:
-                return float(raw[1:].replace(",", ""))
+                sleep_s = float(ra) if ra else backoff
             except ValueError:
-                pass
+                sleep_s = backoff
+            time.sleep(min(sleep_s, 10.0))
+            backoff *= 2
+            continue
+        if r.status_code != 200:
+            return None
+        try:
+            data = r.json()
+        except ValueError:
+            return None
+        if not data.get("success"):
+            return None
+        for key in ("lowest_price", "median_price"):
+            raw = data.get(key) or ""
+            if raw.startswith("$"):
+                try:
+                    return float(raw[1:].replace(",", ""))
+                except ValueError:
+                    pass
+        return None
     return None
