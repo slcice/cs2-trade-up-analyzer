@@ -136,6 +136,26 @@ def debug():
                 "collection": skin.collection_names[0] if skin.collection_names else None,
                 "stattrak": is_st,
             })
+
+    # --- Pricing diagnostics: confirm both providers work from this env ---
+    csfloat_key_present = bool(os.getenv("CSFLOAT_API_KEY"))
+    test_name = "AK-47 | Redline (Field-Tested)"
+    pricing_probe: dict = {"test_item": test_name,
+                           "csfloat_key_present": csfloat_key_present}
+    # CSFloat probe (only if key is set, to avoid burning unauthenticated quota)
+    if csfloat_key_present:
+        try:
+            csf_price = get_csfloat().get_price_usd(test_name)
+            pricing_probe["csfloat_price_usd"] = csf_price
+        except Exception as e:  # noqa: BLE001
+            pricing_probe["csfloat_error"] = str(e)
+    # Steam Market probe
+    try:
+        steam_price = steam_market_price_usd(test_name, timeout=8)
+        pricing_probe["steam_market_price_usd"] = steam_price
+    except Exception as e:  # noqa: BLE001
+        pricing_probe["steam_market_error"] = str(e)
+
     return jsonify({
         "skin_db_size": len(db.all()),
         "skin_db_file": str(SKINS_FILE if SKINS_FILE.exists() else SAMPLE_FILE),
@@ -145,6 +165,7 @@ def debug():
         "unmatched_count": len(unmatched),
         "matched_sample": matched[:20],
         "unmatched_sample": unmatched[:40],
+        "pricing_probe": pricing_probe,
     })
 
 
